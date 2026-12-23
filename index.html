@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/ https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/ https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self' https://router.project-osrm.org https://nominatim.openstreetmap.org https://photon.komoot.io; base-uri 'none'; form-action 'none'">
+<title>Thrift map</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" integrity="sha512-h9FcoyWjHcOcmEVkxOfTLnmZFWIH0iZhZT1H2TbOq55xssQGEJHEaIm+PgoUaZbRvQTNTluNOEfb1ZRy6D3BOw==" crossorigin="anonymous">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fbfbf2,#0d1c24);--card:light-dark(#fff,#132a35);--ink:light-dark(#13242e,#e8f0f2);--mute:light-dark(#55656d,#a3b6bf);--sea:light-dark(#bfe3ee,#16323f);--line:light-dark(#d9d9cc,#2b4a59);
+--hot:#d6127e;--link:light-dark(#b80e6b,#ff8cc6);--bad:light-dark(#b00020,#ff8d96);--wait:light-dark(#94480f,#f2ab6b);--good:light-dark(#0a6b49,#63d3a4);--gold:#e0a800}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 Overpass,system-ui,sans-serif}
+h1{font-size:22px;font-weight:800;margin:0;line-height:1.1}
+h2{font-size:18px;font-weight:800;margin:0}
+h3{font-size:16px;font-weight:800;margin:0}
+p,ol,ul{margin:0;padding:0}
+ol,ul{list-style:none}
+a{color:var(--link)}
+small,.small{font-size:13px;color:var(--mute);font-weight:400}
+.warn{color:var(--bad);font-weight:600}.wait{color:var(--wait)}.good{color:var(--good);font-weight:600}
+button,.btn,input,select{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;min-height:44px}
+button,.btn{padding:8px 14px;font-weight:600;cursor:pointer;text-decoration:none;display:inline-grid;place-items:center;text-align:center}
+input,select{padding:9px 10px;width:100%;font-size:16px} /* under 16px an iPhone zooms the page on tap */
+input[type=checkbox]{width:18px;height:18px;min-height:0;accent-color:var(--hot);margin:0}
+.sm{min-height:36px;padding:4px 10px;font-size:14px}
+.go{background:var(--hot);border-color:var(--hot);color:#fff}
+.link{background:none;border:0;padding:4px 0;min-height:0;color:var(--link);text-align:left;display:inline}
+[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+:focus-visible{outline:3px solid var(--hot);outline-offset:1px}
+label{font-size:14px;color:var(--mute);display:grid;gap:3px}
+.check{display:flex;align-items:center;gap:8px;color:var(--ink);min-height:40px;cursor:pointer}
+.chips .check{border:1px solid var(--line);border-radius:999px;padding:4px 12px;background:var(--card)}
+.chips,.acts{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+mark{background:var(--gold);color:#13242e;border-radius:4px;padding:1px 5px;font-size:11px;font-weight:800;letter-spacing:.03em}
+mark.golf{background:#0a7d55;color:#fff}
+
+#lock{min-height:100svh;display:grid;place-content:center;gap:14px;padding:24px;background:var(--sea)}
+#lock>*{width:min(340px,86vw)}
+#lock label{color:var(--ink)}
+
+#app{height:100svh;display:grid;grid-template-rows:auto 1fr}
+header{background:var(--sea);padding:10px 14px 6px;display:grid;gap:8px}
+.bar{display:flex;flex-wrap:wrap;gap:2px 12px;align-items:baseline}
+#stale{background:#b00020;color:#fff;padding:2px 10px;border-radius:6px;font-size:14px;font-weight:600}
+#days{display:flex;gap:6px;overflow-x:auto;padding:3px 3px 6px;margin:0 -3px;scrollbar-width:thin}
+#days button{flex:none;min-height:48px;padding:4px 12px;line-height:1.2}
+#days button span{font-size:12px;font-weight:400}
+#days button .g{font-weight:800}
+#days label{flex:none;font-size:12px;gap:0;color:var(--ink)}
+#days input{min-height:32px;padding:2px 8px;width:150px}
+main{display:grid;grid-template-rows:50svh auto;overflow:auto}
+#map{min-height:280px;z-index:0;font:inherit}
+aside{padding:14px 14px 56px;display:grid;gap:20px;align-content:start}
+@media(min-width:900px){main{grid-template-rows:none;grid-template-columns:1fr 430px;overflow:hidden}aside{overflow:auto;border-left:1px solid var(--line)}}
+section{display:grid;gap:10px}
+#holiday{background:light-dark(#fff3cf,#3a3115);border-radius:8px;padding:10px 12px;font-size:15px}
+.list li{padding:9px 0;border-top:1px solid var(--line);display:grid;gap:4px}
+.top{display:flex;gap:10px;justify-content:space-between;align-items:start}
+.top>:last-child:not(:first-child){flex:none}
+.name{background:none;border:0;padding:2px 0;min-height:0;text-align:left;font-weight:600;line-height:1.3;overflow-wrap:anywhere;display:inline}
+.quote{font-size:14px;color:var(--mute);overflow-wrap:anywhere}
+.list .quote{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.done{opacity:.6}
+.mins{display:flex;align-items:center;gap:6px}
+.mins input{width:66px;min-height:36px;padding:4px 6px}
+.t{font-weight:800;white-space:nowrap}
+details{border:1px solid var(--line);border-radius:8px;padding:0 12px}
+summary{cursor:pointer;padding:11px 0;font-size:15px}
+details[open]{padding-bottom:12px}
+details>div{display:grid;gap:10px}
+summary small{margin-left:6px}
+#maps{display:grid;gap:6px}
+#qr{display:grid;gap:8px;justify-items:start}
+#qr svg{background:#fff;border-radius:8px;width:220px;height:220px;display:block}
+.dot{width:12px;height:12px;border-radius:50%;flex:none}
+footer{font-size:13px;color:var(--mute);display:grid;gap:8px;justify-items:start}
+
+.pop{display:grid;gap:5px;font:15px/1.4 Overpass,system-ui,sans-serif;color:var(--ink)}
+.pop p{margin:0}
+#tip{position:fixed;z-index:1200;width:max-content;max-width:min(330px,calc(100vw - 16px));background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 13px;box-shadow:0 6px 24px #0005;pointer-events:none}
+.leaflet-popup-content-wrapper,.leaflet-popup-tip{background:var(--card);color:var(--ink)}
+.leaflet-popup-content{margin:12px 14px}
+.leaflet-container a.btn{color:var(--ink)}
+.num{background:var(--hot);color:#fff;border-radius:50%;width:24px;height:24px;display:grid;place-items:center;font:800 13px Overpass,sans-serif;border:2px solid #fff}
+.num.end{background:#13242e}
+#toast{position:fixed;z-index:1300;left:50%;bottom:16px;transform:translateX(-50%);background:var(--ink);color:var(--bg);border-radius:10px;padding:10px 16px;display:flex;gap:14px;align-items:center;max-width:calc(100vw - 24px);width:max-content;box-shadow:0 6px 24px #0005}
+#toast button{min-height:0;background:none;border:0;padding:2px 0;color:inherit;text-decoration:underline}
+</style>
+</head>
+<body>
+<form id="lock" hidden>
+  <h1>Thrift map</h1>
+  <input autocomplete="username" value="thrift map" hidden>
+  <label>Passcode <input id="code" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go"></label>
+  <label class="check"><input type="checkbox" id="peek"> Show what I type</label>
+  <button class="go">Open the map</button>
+  <p id="lockMsg" role="status"></p>
+</form>
+
+<div id="app" hidden>
+<header>
+  <div class="bar"><h1>Thrift map</h1><span id="asof" class="small"></span><span id="stale" hidden></span></div>
+  <nav id="days" aria-label="Day"></nav>
+</header>
+<main>
+  <div id="map" role="region" aria-label="Map of stores and sales"></div>
+  <aside>
+    <p id="holiday" hidden></p>
+
+    <section>
+      <h2>Stops</h2>
+      <div id="loops" class="chips"></div>
+      <p id="hint" class="small">Pick a saved loop, or add stops from the map and the sales below.</p>
+      <details id="stopsBox" open hidden><summary>Edit stops <small id="count"></small></summary><ol id="stops" class="list"></ol></details>
+      <details id="trip">
+        <summary id="tripLine"></summary>
+        <div>
+          <div class="row">
+            <label>Start <select id="from"></select></label>
+            <label>End <select id="to"></select></label>
+          </div>
+          <div id="newPlace" hidden>
+            <label>Address <input id="npAddr" autocomplete="street-address" placeholder="Street, city, FL"></label>
+            <label>Name it <input id="npName" autocomplete="off" placeholder="Optional"></label>
+            <button id="npSave" type="button" style="margin-top:8px">Save this place</button>
+          </div>
+          <p id="npMsg" class="small" role="status"></p>
+          <div id="mine" class="chips"></div>
+          <div class="row">
+            <label>Leave at <input type="time" id="leave" value="09:30"></label>
+            <label>Back by <input type="time" id="back" value="15:00"></label>
+          </div>
+          <div class="row">
+            <label>Minutes per store <input type="number" id="dwStore" value="30" min="5" max="180" inputmode="numeric"></label>
+            <label>Minutes per sale <input type="number" id="dwSale" value="20" min="5" max="180" inputmode="numeric"></label>
+          </div>
+        </div>
+      </details>
+      <div class="row">
+        <button class="go" id="build" type="button">Build route</button>
+        <button id="clear" type="button">Clear stops</button>
+      </div>
+    </section>
+
+    <section id="result" hidden>
+      <h2 id="routeHead">Route</h2>
+      <div id="summary" aria-live="polite"></div>
+      <div id="maps"></div>
+      <ol id="plan" class="list"></ol>
+      <div id="tools" class="acts">
+        <button id="replan" class="sm" type="button">Re-plan from here</button>
+        <button id="send" class="sm" type="button">Send to phone</button>
+        <button id="copyRoute" class="sm" type="button">Copy as text</button>
+      </div>
+      <div id="qr" hidden></div>
+      <div id="sug"></div>
+    </section>
+
+    <section>
+      <h2 id="salesHead">Sales</h2>
+      <ul id="sales" class="list"></ul>
+    </section>
+
+    <section>
+      <h2>Map</h2>
+      <label>Find a store <input id="find" list="names" autocomplete="off" placeholder="Start typing a name"></label>
+      <datalist id="names"></datalist>
+      <div class="chips" id="filters"></div>
+      <div class="chips">
+        <label class="check"><input type="checkbox" id="onlyGood"> Sales scored 2+ only</label>
+        <label class="check"><input type="checkbox" id="showClosed"> Closed that day</label>
+      </div>
+      <p class="small">Gold ring: you've found golf there. Faded: visited in the last 7 days. Dashed: hours or address not confirmed.</p>
+    </section>
+
+    <section>
+      <h2>Visit log</h2>
+      <p class="small" id="logInfo"></p>
+      <button id="copyLog" type="button">Copy log for Claude</button>
+    </section>
+
+    <footer>
+      <p id="sources"></p>
+      <p>Drive times: OSRM. Map: OpenStreetMap. Open the listing before you drive to a sale.</p>
+      <button id="lockNow" class="link" type="button">Lock this device</button>
+    </footer>
+  </aside>
+</main>
+</div>
+<div id="tip" class="pop" hidden></div>
+<div id="toast" role="status" hidden></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js" integrity="sha512-puJW3E/qXDqYp9IfhAI54BJEaWIfloJ7JWs7OeD5i6ruC9JZL1gERT1wjtwXFlh7CjE7ZJ+/vcRZRkIYIb6p4g==" crossorigin="anonymous"></script>
+<script type="module" src="app.js?v=3"></script>
+</body>
+</html>
