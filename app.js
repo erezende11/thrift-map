@@ -1,6 +1,6 @@
 // The page. Its data arrives encrypted (data.json) and opens with the passcode. What you do here stays on the device (localStorage "tm.*").
 // After changing this file or route.js, raise both ?v= numbers (here and in index.html) or phones mix old and new files for 10 minutes.
-import { DWELL, DRIVE_FACTOR, MAX_STOPS, windowOn, usualHours, holiday, bestOrder, detours, crowMinutes, mapsPoint, mapsLinks, packRoute, unpackRoute, hhmm } from "./route.js?v=3";
+import { DWELL, DRIVE_FACTOR, MAX_STOPS, windowOn, usualHours, holiday, bestOrder, detours, crowMinutes, mapsPoint, mapsLinks, packRoute, unpackRoute, hhmm } from "./route.js?v=4";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -162,6 +162,8 @@ function makeMap() {
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
   pins = L.layerGroup().addTo(map);
   numbers = L.layerGroup().addTo(map);
+  // Your own start points, always labeled. Route markers (S, E, numbers) draw on top.
+  for (const p of data.places) L.marker([p.lat, p.lng], { interactive: false, keyboard: false, zIndexOffset: -10000, icon: L.divIcon({ className: "", html: `<div class="base">★ ${esc(p.name)}</div>`, iconSize: [0, 0] }) }).addTo(map);
   ring = L.circleMarker([0, 0], { radius: 16, color: "#d6127e", weight: 3, fill: false, interactive: false });
   popup = L.popup({ minWidth: 230, maxWidth: 300 });
   map.on("click", (e) => pick(e.containerPoint));
