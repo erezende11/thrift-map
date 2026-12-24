@@ -1,6 +1,6 @@
 // The page. Its data arrives encrypted (data.json) and opens with the passcode. What you do here stays on the device (localStorage "tm.*").
 // After changing this file or route.js, raise both ?v= numbers (here and in index.html) or phones mix old and new files for 10 minutes.
-import { DWELL, DRIVE_FACTOR, MAX_STOPS, windowOn, usualHours, holiday, bestOrder, detours, crowMinutes, mapsPoint, mapsLinks, packRoute, unpackRoute, hhmm } from "./route.js?v=4";
+import { DWELL, DRIVE_FACTOR, MAX_STOPS, windowOn, usualHours, holiday, bestOrder, detours, crowMinutes, mapsPoint, mapsLinks, packRoute, unpackRoute, hhmm } from "./route.js?v=5";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -485,6 +485,8 @@ function showRoute(fit) {
   }).join("");
   $("replan").hidden = !live;
   $("send").hidden = !canHover;
+  $("email").hidden = !data.email;
+  if (data.email) Object.assign($("email"), { href: emailLink(), target: touch ? "" : "_blank" }); // a mailto in a new tab leaves an empty tab on iPhones
   $("sug").innerHTML = route.sug.length ? `<h3>On the way</h3><ul class="list">` + route.sug.map((x) => {
     const p = byId.get(x.id);
     return p && !trip.stops.includes(p.id) ? `<li data-id="${esc(p.id)}"><div class="top"><div><span class="t">+${Math.max(1, Math.round(x.added))} min</span> ${btn("open", p.id, esc(title(p)), "name")}
@@ -499,6 +501,13 @@ const routeText = () => [`Route for ${nice(route.day)}: leave ${route.S.name} ${
 function routeLink() {
   const spot = (n) => data.places.findIndex((p) => p.name === n), ends = [spot(route.S.name), spot(route.E.name)];
   return location.origin + location.pathname + packRoute({ ...trip, stops: route.stops.map((s) => s.id), day: route.day, leave: $("leave").value, ends: ends.includes(-1) ? null : ends });
+}
+// Opens a filled-in email to yourself; you press Send. The address comes from the encrypted data, never from this file.
+// Phones open their mail app. Computers open Gmail, because mailto: does nothing there without a mail program set up.
+function emailLink() {
+  const enc = encodeURIComponent, subject = enc(`Thrift route, ${wd(route.day, "long")} ${md(route.day)}, ${plural(route.stops.length, "stop")}`);
+  const body = enc(`${routeText()}\n\nOpen it on the thrift map:\n${routeLink()}`.replace(/\n/g, "\r\n"));
+  return touch ? `mailto:${data.email}?subject=${subject}&body=${body}` : `https://mail.google.com/mail/?view=cm&fs=1&to=${enc(data.email)}&su=${subject}&body=${body}`;
 }
 $("send").addEventListener("click", async () => {
   if (!$("qr").hidden) { $("qr").hidden = true; return; }
