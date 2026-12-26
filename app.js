@@ -1,6 +1,6 @@
 // The page. Its data arrives encrypted (data.json) and opens with the passcode. What you do here stays on the device (localStorage "tm.*").
 // After changing this file or route.js, raise both ?v= numbers (here and in index.html) or phones mix old and new files for 10 minutes.
-import { DWELL, DRIVE_FACTOR, MAX_STOPS, windowOn, usualHours, holiday, bestOrder, detours, crowMinutes, mapsPoint, mapsLinks, packRoute, unpackRoute, hhmm } from "./route.js?v=5";
+import { DWELL, DRIVE_FACTOR, MAX_STOPS, windowOn, usualHours, holiday, bestOrder, detours, crowMinutes, mapsPoint, mapsLinks, packRoute, unpackRoute, hhmm } from "./route.js?v=6";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -118,6 +118,7 @@ function recordText(id) {
 
 const runs = (d) => { const say = (x) => `${wd(x)} ${md(x)}`; return d.length > 3 && d.at(-1) === plus(d[0], d.length - 1) ? `${say(d[0])} to ${say(d.at(-1))}` : d.map(say).join(", "); };
 function cardHtml(p) {
+  if (p.kind === "start") return `<h3>${esc(p.name)}</h3><p class="small">Start point</p><p class="small">${esc(p.addr)}</p>`;
   const sale = p.kind === "sale", rec = recordText(p.id);
   const what = [sale ? `${p.type[0].toUpperCase()}${p.type.slice(1)} sale` : KINDS[kindOf(p)].one, city(p), p.rating && `${p.rating} stars (${p.reviews.toLocaleString("en-US")})`];
   return `<h3>${esc(title(p))}${isNew(p) ? " <mark>NEW</mark>" : ""}</h3>
@@ -139,7 +140,7 @@ function logBtns(p) {
   return v ? `<span class="small good">Logged today: ${LOGGED[v.what]}</span>${btn("unlog", p.id, "Undo", "link small")}`
     : btn("log", p.id, "Golf there", "sm", 'data-what="golf"') + btn("log", p.id, "Bought golf", "sm", 'data-what="bought"') + btn("log", p.id, "No golf", "sm", 'data-what="nothing"');
 }
-const popupHtml = (p) => `<div class="pop">${cardHtml(p)}
+const popupHtml = (p) => p.kind === "start" ? `<div class="pop">${cardHtml(p)}</div>` : `<div class="pop">${cardHtml(p)}
   <div class="acts">${btn("toggle", p.id, trip.stops.includes(p.id) ? "Remove from route" : "Add to route", "sm go")}${out(p.url, "Listing")}
   ${out("https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(p.kind === "sale" ? mapsPoint(p) : `${p.name}, ${p.addr}`), "Google Maps")}${p.phone ? out("tel:" + p.phone.replace(/\D/g, ""), "Call") : ""}</div>
   <div class="acts">${logBtns(p)}</div></div>`;
@@ -162,8 +163,6 @@ function makeMap() {
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
   pins = L.layerGroup().addTo(map);
   numbers = L.layerGroup().addTo(map);
-  // Your own start points, always labeled. Route markers (S, E, numbers) draw on top.
-  for (const p of data.places) L.marker([p.lat, p.lng], { interactive: false, keyboard: false, zIndexOffset: -10000, icon: L.divIcon({ className: "", html: `<div class="base">★ ${esc(p.name)}</div>`, iconSize: [0, 0] }) }).addTo(map);
   ring = L.circleMarker([0, 0], { radius: 16, color: "#d6127e", weight: 3, fill: false, interactive: false });
   popup = L.popup({ minWidth: 230, maxWidth: 300 });
   map.on("click", (e) => pick(e.containerPoint));
@@ -219,6 +218,9 @@ function draw() {
       fillColor: KINDS[kindOf(p)].color, fillOpacity: w === "closed" ? 0.2 : recent(p.id) ? 0.4 : unsure ? 0.6 : 0.95,
     }).addTo(pins);
   }
+  // Your own start points: same size and hover card as the stops, yellow, drawn on top.
+  for (const p of data.places) L.circleMarker([p.lat, p.lng], { interactive: false, radius: 7, color: "#13242e", weight: 2, fillColor: "#ffd23f", fillOpacity: 1 }).addTo(pins);
+  onMap.push(...data.places);
   drawSales(); drawStops(); drawLog();
 }
 
@@ -616,7 +618,8 @@ document.addEventListener("click", (e) => {
 function begin(opened) {
   data = opened;
   places = [...data.stores, ...data.sales.items.map((s) => ({ ...s, kind: "sale" }))];
-  byId = new Map(places.map((p) => [p.id, p]));
+  data.places = data.places.map((p, i) => ({ ...p, id: "start-" + i, kind: "start" }));
+  byId = new Map([...places, ...data.places].map((p) => [p.id, p]));
   $("app").hidden = false;
   makeMap();
 
