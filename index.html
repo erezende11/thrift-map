@@ -8,6 +8,9 @@
 <title>Thrift map</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" integrity="sha512-h9FcoyWjHcOcmEVkxOfTLnmZFWIH0iZhZT1H2TbOq55xssQGEJHEaIm+PgoUaZbRvQTNTluNOEfb1ZRy6D3BOw==" crossorigin="anonymous">
 <link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://tile.openstreetmap.org">
+<link rel="modulepreload" href="route.js?v=7">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fbfbf2,#0d1c24);--card:light-dark(#fff,#132a35);--ink:light-dark(#13242e,#e8f0f2);--mute:light-dark(#55656d,#a3b6bf);--sea:light-dark(#bfe3ee,#16323f);--line:light-dark(#d9d9cc,#2b4a59);
@@ -31,6 +34,7 @@ input[type=checkbox]{width:18px;height:18px;min-height:0;accent-color:var(--hot)
 .go{background:var(--hot);border-color:var(--hot);color:#fff}
 .link{background:none;border:0;padding:4px 0;min-height:0;color:var(--link);text-align:left;display:inline}
 [aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+:disabled{opacity:.6;cursor:default}
 :focus-visible{outline:3px solid var(--hot);outline-offset:1px}
 label{font-size:14px;color:var(--mute);display:grid;gap:3px}
 .check{display:flex;align-items:center;gap:8px;color:var(--ink);min-height:40px;cursor:pointer}
@@ -89,6 +93,13 @@ footer{font-size:13px;color:var(--mute);display:grid;gap:8px;justify-items:start
 .leaflet-container a.btn{color:var(--ink)}
 .num{background:var(--hot);color:#fff;border-radius:50%;width:24px;height:24px;display:grid;place-items:center;font:800 13px Overpass,sans-serif;border:2px solid #fff}
 .num.end{background:#13242e}
+.num.word{font-size:10px}
+.num.me{background:#1a73e8}
+.num.sug{background:#fff;color:#b80e6b;border-color:var(--hot)}
+dialog{width:min(440px,calc(100vw - 24px));margin:9svh auto auto;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink)}
+dialog::backdrop{background:#000a}
+dialog form{display:grid;gap:12px;margin-bottom:12px}
+.hit{width:100%;justify-items:start;text-align:left;font-weight:400;gap:1px}
 #toast{position:fixed;z-index:1300;left:50%;bottom:16px;transform:translateX(-50%);background:var(--ink);color:var(--bg);border-radius:10px;padding:10px 16px;display:flex;gap:14px;align-items:center;max-width:calc(100vw - 24px);width:max-content;box-shadow:0 6px 24px #0005}
 #toast button{min-height:0;background:none;border:0;padding:2px 0;color:inherit;text-decoration:underline}
 </style>
@@ -113,6 +124,12 @@ footer{font-size:13px;color:var(--mute);display:grid;gap:8px;justify-items:start
   <aside>
     <p id="holiday" hidden></p>
 
+    <section id="onway" hidden>
+      <h2>Stops on my way</h2>
+      <p class="small">The best places to stop between here and:</p>
+      <div id="ways" class="chips"></div>
+    </section>
+
     <section>
       <h2>Stops</h2>
       <div id="loops" class="chips"></div>
@@ -125,13 +142,6 @@ footer{font-size:13px;color:var(--mute);display:grid;gap:8px;justify-items:start
             <label>Start <select id="from"></select></label>
             <label>End <select id="to"></select></label>
           </div>
-          <div id="newPlace" hidden>
-            <label>Address <input id="npAddr" autocomplete="street-address" placeholder="Street, city, FL"></label>
-            <label>Name it <input id="npName" autocomplete="off" placeholder="Optional"></label>
-            <button id="npSave" type="button" style="margin-top:8px">Save this place</button>
-          </div>
-          <p id="npMsg" class="small" role="status"></p>
-          <div id="mine" class="chips"></div>
           <div class="row">
             <label>Leave at <input type="time" id="leave" value="09:30"></label>
             <label>Back by <input type="time" id="back" value="15:00"></label>
@@ -142,6 +152,8 @@ footer{font-size:13px;color:var(--mute);display:grid;gap:8px;justify-items:start
           </div>
         </div>
       </details>
+      <button type="button" class="sm" data-act="find" data-id="from">Start from another address</button>
+      <div id="mine" class="chips"></div>
       <div class="row">
         <button class="go" id="build" type="button">Build route</button>
         <button id="clear" type="button">Clear stops</button>
@@ -188,16 +200,25 @@ footer{font-size:13px;color:var(--mute);display:grid;gap:8px;justify-items:start
 
     <footer>
       <p id="sources"></p>
-      <p>Drive times: OSRM. Map: OpenStreetMap. Open the listing before you drive to a sale.</p>
+      <p>Drive times: OSRM. Map and address search: OpenStreetMap. Open the listing before you drive to a sale.</p>
       <button id="lockNow" class="link" type="button">Lock this device</button>
     </footer>
   </aside>
 </main>
 </div>
+<dialog id="finder" aria-labelledby="npFor">
+  <form id="npForm">
+    <h2 id="npFor"></h2>
+    <label>Address or place name <input id="npAddr" type="search" autocomplete="off" enterkeyhint="search" placeholder="Street, city, zip"></label>
+    <div class="row"><button id="npGo" class="go">Search</button><button type="button" data-act="shut">Cancel</button></div>
+  </form>
+  <p id="npMsg" class="small" role="status"></p>
+  <ul id="npHits" class="list"></ul>
+</dialog>
 <div id="tip" class="pop" hidden></div>
 <div id="toast" role="status" hidden></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js" integrity="sha512-puJW3E/qXDqYp9IfhAI54BJEaWIfloJ7JWs7OeD5i6ruC9JZL1gERT1wjtwXFlh7CjE7ZJ+/vcRZRkIYIb6p4g==" crossorigin="anonymous"></script>
-<script type="module" src="app.js?v=6"></script>
+<script type="module" src="app.js?v=7"></script>
 </body>
 </html>

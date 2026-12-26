@@ -42,6 +42,9 @@ export function windowOn(p, date) {
   return d ? parseHours(`${d.open}-${d.close}`) : "closed";
 }
 
+// For suggestions only: a day without confirmed hours counts as the usual ones, or 10 to 5, so nothing is suggested at midnight.
+export const likelyWindow = (p, date) => windowOn(p, date) ?? usualHours(p, date) ?? [600, 1020];
+
 // Straight-line fallback when the routing server is down: km * 1.35 road factor at 45 km/h, plus 2 min.
 export function crowMinutes(a, b) {
   const R = 6371, r = Math.PI / 180;
@@ -117,7 +120,7 @@ export function bestOrder(stops, dur, depart, lock = {}) {
 }
 
 // What each extra place would add to a built route, at its cheapest spot. dur also covers the extras, after the end point.
-// Returns [{extra, added (drive minutes), finish}], cheapest first; places that are closed or push another stop past closing are left out.
+// Returns [{extra, added (drive minutes), arrive, wait (until it opens), finish}], cheapest first; places that are closed or push another stop past closing are left out.
 export function detours(order, stops, extras, dur, depart, lock = {}) {
   const n = stops.length, end = n + 1, seq = steps(order, stops), base = schedule(seq, dur, depart, end);
   const from = lock.first != null && n ? 1 : 0, to = lock.last != null && n ? n - 1 : n;
@@ -126,12 +129,19 @@ export function detours(order, stops, extras, dur, depart, lock = {}) {
     let best = null;
     for (let i = from; i <= to; i++) {
       const r = schedule([...seq.slice(0, i), { stop: -1, at: end + 1 + k, win: x.win, dwell: x.dwell }, ...seq.slice(i)], dur, depart, end);
-      if (r.missed <= base.missed && (!best || r.finish < best.finish)) best = { extra: k, added: Math.max(0, r.drive - base.drive), finish: r.finish };
+      if (r.missed <= base.missed && (!best || r.finish < best.finish)) best = { extra: k, added: Math.max(0, r.drive - base.drive), arrive: r.plan[i].arrive, wait: r.plan[i].start - r.plan[i].arrive, finish: r.finish };
     }
     if (best) out.push(best);
   });
   return out.sort((a, b) => a.added - b.added);
 }
+
+// What a suggested stop costs, in minutes, for ranking: extra driving and waiting, less a credit for good odds of golf.
+// A sale that names golf earns 20. A store earns up to 10 for golf found on past visits, or loses up to 10 for coming up empty;
+// one you've never been to is even odds (golf on 21 of the first 40 thrift visits). Unconfirmed hours or address: 10 worse.
+// ponytail: hand-set credits, retune once the log holds a few months of visits.
+export const cost = ({ added, wait }, { score, golf, seen, unsure }) =>
+  added + wait - (score != null ? [0, 0, 5, 20][score] : 20 * ((golf + 1) / (seen + 2) - 0.5)) + (unsure ? 10 : 0);
 
 // What to hand Google Maps for a place: its address, or its coordinates when the address is vague or has no state.
 export const mapsPoint = (p) => (p.approx || !/\bFL\b/.test(p.addr) ? `${p.lat},${p.lng}` : p.addr);
@@ -147,16 +157,58 @@ export function mapsLinks(points, per = 9) {
   return out;
 }
 
-// A route as a link ending, to open it on another device: #2026-12-27@09:30~1.0/store-id!f/other-store*45/last-one!l
-// ~1.0 = start and end, as positions in the shared places list. Addresses never go in a link.
+// ---------- address search ----------
+// South Florida: Miami to Port St. Lucie, and west to Naples. Searches stay inside it.
+export const AREA = { w: -82, s: 25, e: -79.8, n: 27.9 };
+
+// What to ask when the full address finds no house: the street with the zip. Mail and map often disagree on the city here.
+const SUFFIX = "st|street|ave?|avenue|rd|road|dr|drive|blvd|boulevard|ln|lane|ct|court|cir|circle|way|ter|terr|terrace|trl|trail|pl|place|hwy|highway|pkwy|parkway|plz|plaza|loop|run|path|row";
+export function streetAndZip(typed) {
+  const street = typed.match(new RegExp(`^\\d\\S*\\s.*\\b(?:${SUFFIX})\\b\\.?(?:\\s+\\d{1,3}\\b)?`, "i"))?.[0] ?? typed.split(",")[0];
+  return { street: street.split(",")[0].trim(), zip: typed.match(/\s(\d{5})(?:-\d{4})?$/)?.[1] ?? "" };
+}
+
+// A search answer as a place. When the map knows the street but not the house number you typed, the pin is only roughly right
+// (`loose`), so Google Maps gets what you typed instead of what the map found. Only a missing city comes from the map.
+function found({ number, road, city, zip, name, area, lat, lng }, typed) {
+  const loose = area && !number, asked = loose && /^\d+\s/.test(typed) ? streetAndZip(typed).street : "";
+  const street = number ? `${number} ${road}` : asked || road || name, label = !area && name ? name : street;
+  const rest = asked && typed.slice(asked.length).replace(/\bfl(?:a|orida)?\b\.?/i, "FL");
+  const addr = /\w/.test(rest) ? asked + rest + (/\bFL\b/.test(rest) ? "" : ", FL") : [...new Set([label, street, city, `FL ${zip || ""}`.trim()])].filter(Boolean).join(", ");
+  return { name: label, addr, lat, lng, ...(loose && { loose }) };
+}
+const AREAS = ["highway", "boundary", "place"]; // streets, cities and zips, as opposed to a shop, park or building
+export const fromOsm = (x, typed) => {
+  const a = x.address;
+  return found({ number: a.house_number, road: a.road, city: a.city ?? a.town ?? a.village ?? a.suburb ?? a.county, zip: a.postcode, name: x.name, area: AREAS.includes(x.category), lat: +x.lat, lng: +x.lon }, typed);
+};
+export const fromPhoton = ({ properties: a, geometry: { coordinates: [lng, lat] } }, typed) =>
+  found({ number: a.housenumber, road: a.street ?? (a.type === "street" ? a.name : ""), city: a.city ?? a.county, zip: a.postcode, name: a.name, area: AREAS.includes(a.osm_key), lat, lng }, typed);
+
+// ---------- a route as a link ----------
+// The link's ending, to open a route on another device: #2026-12-27@09:30~1,0/store-id!f/other-store*45/last-one!l
+// ~1,0 = start and end: positions in the shared places list, "h" for "where I am now", or lat;lng;address;name for one you
+// added yourself. Links sent before 2026-12-25 have a dot there: ~1.0
+const safe = (s) => encodeURIComponent(s).replace(/[!'()*]/g, (c) => "%" + c.charCodeAt(0).toString(16)); // mail apps cut a link at these
+const packEnd = (e) => (typeof e === "object" ? [+e.lat.toFixed(5), +e.lng.toFixed(5), e.addr, e.name].map(safe).join(";") : e);
+function unpackEnd(s) {
+  if (/^\d+$/.test(s)) return +s;
+  if (s === "h") return s;
+  try {
+    const [lat, lng, addr, name] = s.split(";").map(decodeURIComponent);
+    if (!addr || !(+lat >= AREA.s && +lat <= AREA.n && +lng >= AREA.w && +lng <= AREA.e)) return null;
+    return { lat: +lat, lng: +lng, addr: addr.slice(0, 200), name: (name || addr).slice(0, 80) };
+  } catch { return null; }
+}
 export const packRoute = ({ day, leave, ends, stops, first, last, mins = {} }) =>
-  "#" + [day + (leave ? "@" + leave : "") + (ends ? "~" + ends.join(".") : ""),
+  "#" + [day + (leave ? "@" + leave : "") + (ends ? "~" + ends.map(packEnd).join(",") : ""),
     ...stops.map((id) => id + (mins[id] ? "*" + mins[id] : "") + (id === first ? "!f" : id === last ? "!l" : ""))].join("/");
 export function unpackRoute(hash) {
   const [head, ...rest] = hash.replace(/^#/, "").split("/");
-  const h = head.match(/^(\d{4}-\d\d-\d\d)(?:@(\d\d:\d\d))?(?:~(\d+)\.(\d+))?$/);
+  const h = head.match(/^(\d{4}-\d\d-\d\d)(?:@(\d\d:\d\d))?(?:~(.+))?$/);
   if (!h) return null;
-  const r = { day: h[1], leave: h[2] ?? null, ends: h[3] ? [+h[3], +h[4]] : null, stops: [], first: null, last: null, mins: {} };
+  const ends = h[3]?.split(/^\d+\.\d+$/.test(h[3]) ? "." : ",").map(unpackEnd);
+  const r = { day: h[1], leave: h[2] ?? null, ends: ends?.length === 2 && !ends.includes(null) ? ends : null, stops: [], first: null, last: null, mins: {} };
   for (const s of rest) {
     const m = s.match(/^([\w-]+)(?:\*(\d{1,3}))?(?:!([fl]))?$/);
     if (!m) continue;
